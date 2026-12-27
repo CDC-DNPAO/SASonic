@@ -1,0 +1,39 @@
+Package: SASonic
+Title: Fast Readers for 'SAS' Data Files and Transport Files
+Version: 0.1.0
+Date: 2026-12-26
+Authors@R: c(
+    person("David", "Freedman",
+           role = c("aut", "cre"),
+           email = "DavidSFreedman@gmail.com",
+           comment = c(ORCID = "0000-0001-8014-0289")),
+    person("Evan", "Miller",
+           role = c("ctb", "cph"),
+           comment = "Author of ReadStat; see inst/COPYRIGHTS"),
+    person("haven authors",
+           role = c("ctb", "cph"),
+           comment = "Lists of SAS date and time formats; see inst/COPYRIGHTS"),
+    person("pandas contributors",
+           role = c("ctb", "cph"),
+           comment = "SAS test files and file layout; see inst/COPYRIGHTS")
+  )
+Description: Reads 'SAS' data files (.sas7bdat) with fread_sas() and 'SAS'
+    transport files (.xpt) with fread_xpt(), and returns a 'data.table'. Whole
+    pages of rows are decoded at once in compiled code, using several threads
+    where 'OpenMP' is available, which is several times faster than reading
+    one value at a time. Compressed files, files from any platform, and
+    zipped transport files can be read. Variable labels are kept, dates and
+    times are converted, and character variables with few distinct values can
+    be returned as factors. The sas_vars() function lists the variables in a
+    file without reading the data.
+License: GPL-3
+Copyright: See file inst/COPYRIGHTS.
+URL: https://github.com/CDC-DNPAO/SASonic
+BugReports: https://github.com/CDC-DNPAO/SASonic/issues
+Language: en-US
+Encoding: UTF-8
+ByteCompile: true
+Depends: R (>= 3.5.0)
+Imports: data.table (>= 1.15.0), utils
+Suggests: callr, haven, testthat (>= 3.1.5)
+Config/testthat/edition: 3
