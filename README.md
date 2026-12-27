@@ -15,18 +15,22 @@
 ## Speed
 
 Seconds to read a SAS data file (`.sas7bdat`) with 2.6 million rows and 116
-variables on an M6 Mac mini:
+variables on an M6 Mac mini (medians of 3 runs):
 
 | Reader | 60 numeric | 56 character | All 116 |
 |:-------|--------:|----------:|----:|
-| `haven::read_sas()` | 6.84 | 40.16 | 47.70 |
-| `fread_sas()`, 1 thread | 0.98 | 1.90 | 2.75 |
-| `fread_sas()`, 8 threads | 0.38 | 1.57 | 1.80 |
-| `fread_sas()`, 8 threads, `factor_levels = 100` | 0.37 | 1.33 | 1.55 |
+| `haven::read_sas()` | 5.87 | 46.32 | 58.15 |
+| `fread_sas()`, 1 thread, `factor_levels = 0` | 0.91 | 2.14 | 3.32 |
+| `fread_sas()`, 1 thread, `factor_levels = 10` | 0.90 | 1.79 | 2.82 |
+| `fread_sas()`, 8 threads, `factor_levels = 10` | 0.27 | 1.43 | 1.76 |
+| `fread_sas()`, 8 threads, `factor_levels = 100` | 0.27 | 1.36 | 1.61 |
 
-For the whole file, `fread_sas()` was 17 times faster than haven with one thread,
-and 26 times faster with 8 threads. The file was already in memory; the first time
-a file is read, getting it from the disk takes extra time with either function.
+With `factor_levels = 10`, the default, `fread_sas()` read the whole file 21 times
+faster than haven with one thread, and 33 times faster with 8 threads. With
+`factor_levels = 0`, which returns all character variables as character, as haven
+does, it was 17 times faster with one thread. The file was already in memory; the
+first time a file is read, getting it from the disk takes extra time with either
+function.
 
 The gain depends on the file. It is smallest for character variables in which
 nearly every value is different, such as IDs.
@@ -87,8 +91,8 @@ it is installed, with a message.
 
 ## Multi-threading
 
-The functions use several threads to read the file and to decode numeric
-variables and factors. Results are identical for any number of threads. The
+The functions use several threads to read the file and to decode the variables.
+Only text that has not been seen before is handled by a single thread. Results are identical for any number of threads. The
 number follows `data.table::getDTthreads()` and can be changed with
 `data.table::setDTthreads()`.
 

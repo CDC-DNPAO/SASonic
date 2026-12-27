@@ -34,8 +34,8 @@ fread_xpt(file, cols = NULL, n_max = Inf, dates = TRUE,
     \code{"label"} attribute on each column.}
   \item{batch_mb}{Approximate memory, in MB, used for each batch of rows read
     from the file. The result does not depend on it.}
-  \item{nthreads}{Number of threads used to read the file and to decode numeric
-    variables and factors. The default follows data.table's setting (see
+  \item{nthreads}{Number of threads used to read the file and to decode the
+    variables. The default follows data.table's setting (see
     \code{data.table::setDTthreads()}). The result is the same for any number of
     threads.}
   \item{factor_levels}{Character variables with \code{factor_levels} (default 10,

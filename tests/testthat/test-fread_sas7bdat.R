@@ -1114,6 +1114,104 @@ test_that("the table of distinct values grows, and stops when not useful", {
   }
 })
 
+test_that("text looked up by several threads gives the same codes", {
+  # Threads are used above 10,000 rows per batch, once the table has values.
+  # Compared with a string per row, and with the codes from one thread.
+  set.seed(3)
+  n <- 45000
+  odd <- list("a", as.raw(c(97, 0, 0)), as.raw(c(97, 0, 98)), "a b", " a", "",
+              as.raw(c(0, 0, 0)), as.raw(c(0, 97)), as.raw(c(99, 233)),
+              as.raw(c(99, 0, 233)), as.raw(c(99, 32, 233)), "abc", "ab", "abd")
+  id <- function(i) sprintf("ID%d", i)
+  x <- list(few    = sample(odd, n, TRUE),
+            ids    = as.list(id(sample(9000, n, TRUE))),      # the table grows
+            later  = as.list(id(c(rep(1:9, 1700), 10:(n - 15291)))),  # new values late
+            unique = as.list(id(sample(n))),                  # switched off part-way
+            blank  = as.list(rep("", n)))
+  w <- 8L
+  nc <- length(x)
+  # rows of nc fields, in pages of 100 rows
+  b <- as.vector(array(do.call(rbind, lapply(x, function(z) matrix(text_page(z, w), w))),
+                       c(w * nc, n)))
+  rl <- w * nc
+  run <- function(nt, by, keep = NULL, total = if (is.null(keep)) n else sum(keep),
+                  codes = TRUE, fmax = 0L) {
+    out <- lapply(seq_len(nc), function(i) if (codes) integer(total) else character(total))
+    seen <- vector("list", nc)
+    nlev <- integer(nc) + 0L
+    lev <- lapply(seq_len(nc), function(i) if (fmax > 0L) raw(fmax * w))
+    at <- 0
+    for (i in seq(1, n, by = by)) {
+      j <- i:min(n, i + by - 1)
+      pg <- length(j) / 100
+      r <- decode(b[((i - 1) * rl + 1):(max(j) * rl)], 100 * rl, seq_len(pg) - 1L,
+                  integer(pg), rep(100L, pg), if (!is.null(keep)) keep[j], as.numeric(rl),
+                  (seq_len(nc) - 1L) * w, rep(w, nc), rep(FALSE, nc),
+                  max_rows = total - at, out = out, out_start = at, nthreads = nt,
+                  lev = lev, nlev = nlev, fmax = fmax, seen = seen)
+      at <- at + r$n
+    }
+    expect_identical(at, as.numeric(total))
+    list(out = out, seen = seen, nlev = nlev, lev = lev)
+  }
+  # what must be the same for any number of threads (the space after the last
+  # text in a table is not filled in)
+  used <- function(r) list(r$out, r$nlev, lapply(r$seen, function(s) {
+    if (!is.list(s)) return(s)
+    s[[4]] <- s[[4]][seq_len(sum(nchar(s[[2]], "bytes")))]
+    s
+  }))
+  strings <- function(r) lapply(seq_len(nc), function(j) {
+    o <- r$out[[j]]
+    if (is.character(o)) return(o)
+    s <- if (r$nlev[j] > 0L) .Call(SASonic:::C_sas7bdat_levels, r$lev[[j]], r$nlev[j], w)
+         else r$seen[[j]][[2]]
+    s[o]
+  })
+  keep <- sample(c(TRUE, FALSE), n, TRUE, c(.8, .2))
+  threads <- if (identical(Sys.getenv("NOT_CRAN"), "true")) c(2L, 3L, 40L) else 2L
+  for (by in c(15000, 11000)) for (k in list(NULL, keep)) for (fmax in c(0L, 20L)) {
+    total <- if (is.null(k)) n else sum(k)
+    for (tot in c(total, 31234)) {
+      ref <- run(1L, by, k, tot, codes = FALSE)$out
+      one <- run(1L, by, k, tot, fmax = fmax)
+      expect_true(identical(strings(one), ref))
+      expect_type(one$out[[2]], "integer")
+      expect_type(one$out[[4]], "character")
+      for (nt in threads)
+        expect_true(identical(used(run(nt, by, k, tot, fmax = fmax)), used(one)))
+    }
+  }
+})
+
+test_that("a bad table is an error, not a crash, when threads use it", {
+  n <- 12000L
+  b <- text_page(rep(c("aa", "bb", "cc"), n / 3), 2L)
+  go <- function(seen, nt = 2L)
+    decode(b, 2000, 0:11, integer(12), rep(1000L, 12), NULL, 2, 0L, 2L, FALSE,
+           out = list(integer(n)), seen = seen, nthreads = nt)
+  make <- function() {
+    s <- vector("list", 1)
+    go(s)
+    s[[1]]
+  }
+  t0 <- make()
+  r <- go(list(t0))                       # a good table, used by 2 threads
+  expect_identical(r$out[[1]], rep(1:3, n / 3))
+  bad <- function(i, value) {
+    x <- make()
+    x[[i]] <- value
+    list(x)
+  }
+  ends <- t0[[5]]
+  ends[9:16] <- as.raw(127)
+  minus <- t0[[5]]
+  minus[9:16] <- as.raw(255)
+  for (nt in 1:2) for (z in list(bad(1, rep(as.raw(1), 4096)), bad(1, rep(as.raw(255), 4096)),
+                                 bad(3, 1), bad(5, ends), bad(5, minus)))
+    expect_error(go(z, nt), "invalid text table")
+})
+
 test_that("invalid tables of text are errors", {
   b <- charToRaw("aabbccaa")
   go <- function(seen, out = list(integer(4)))
@@ -1124,9 +1222,14 @@ test_that("invalid tables of text are errors", {
     s[[1]]
   }
   t0 <- good()
-  expect_length(t0, 3)
+  expect_length(t0, 5)
   expect_identical(t0[[2]][1:3], c("aa", "bb", "cc"))
   expect_identical(t0[[3]], 3)
+  expect_identical(rawToChar(t0[[4]][1:6]), "aabbcc")
+  expect_length(t0[[5]], 8 * 257)
+  expect_identical(readBin(t0[[5]], "integer", 8, size = 4),
+                   if (.Platform$endian == "little") c(0L, 0L, 2L, 0L, 4L, 0L, 6L, 0L)
+                   else c(0L, 0L, 0L, 2L, 0L, 4L, 0L, 6L))
   bad <- function(i, value) {
     x <- good()
     x[[i]] <- value
@@ -1136,6 +1239,15 @@ test_that("invalid tables of text are errors", {
   expect_error(go(list(1:3)), msg)
   expect_error(go(list(FALSE)), msg)
   expect_error(go(list(t0[1:2])), msg)
+  expect_error(go(list(t0[1:3])), msg)
+  expect_error(go(bad(4, raw(5))), msg)                   # text ends past the bytes
+  expect_error(go(bad(4, "aabbcc")), msg)
+  expect_error(go(bad(5, raw(8 * 256))), msg)             # wrong length
+  expect_error(go(bad(5, numeric(257))), msg)
+  expect_error(go(bad(5, rep(as.raw(255), 8 * 257))), msg)  # negative positions
+  ends <- t0[[5]]
+  ends[9:16] <- as.raw(127)                               # one position far away
+  expect_error(go(bad(5, ends)), msg)
   expect_error(go(bad(1, raw(100))), msg)                 # not a power of 2
   expect_error(go(bad(1, raw(0))), msg)
   expect_error(go(bad(1, integer(4096))), msg)

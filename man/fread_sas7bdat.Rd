@@ -7,7 +7,7 @@
 (\code{.sas7bdat}) into a \code{data.table}. \code{fread_sas} stands for
 \dQuote{fast read SAS}, after data.table's \code{fread}.
 It decodes whole pages of rows at once in compiled code, using several
-threads for reading the file and decoding numeric variables. It is many times
+threads for reading the file and decoding the variables. It is many times
 faster than \code{\link[haven]{read_sas}} in the haven package (see Speed,
 below). Reading only the variables that are needed
 (\code{cols}) is faster still.
@@ -54,7 +54,7 @@ sas_vars(file, member = NULL, trailing = TRUE)
     \code{haven::read_sas()} and a message says so; otherwise there is an
     error.}
   \item{nthreads}{Number of threads used to read the file and to decode
-    numeric variables. The default follows data.table's setting (see
+    the variables. The default follows data.table's setting (see
     \code{data.table::setDTthreads()}). The
     result is the same for any number of threads.}
   \item{factor_levels}{Character variables with \code{factor_levels} (default 10,
@@ -128,20 +128,23 @@ values \code{.A} to \code{.Z} and \code{._}, becomes \code{NA}. Blank
 character values become \code{""}.
 
 Speed: seconds to read a SAS data file with 2.6 million rows and 116 variables on
-an M6 Mac mini:
+an M6 Mac mini (medians of 3 runs):
 \tabular{lrrr}{
   \strong{Reader} \tab \strong{60 numeric} \tab \strong{56 character} \tab \strong{All 116}\cr
-  \code{haven::read_sas()} \tab 6.84 \tab 40.16 \tab 47.70\cr
-  \code{fread_sas()}, 1 thread \tab 0.98 \tab 1.90 \tab 2.75\cr
-  \code{fread_sas()}, 8 threads \tab 0.38 \tab 1.57 \tab 1.80\cr
-  \code{fread_sas()}, 8 threads, \code{factor_levels = 100} \tab 0.37 \tab 1.33 \tab 1.55\cr
+  \code{haven::read_sas()} \tab 5.87 \tab 46.32 \tab 58.15\cr
+  \code{fread_sas()}, 1 thread, \code{factor_levels = 0} \tab 0.91 \tab 2.14 \tab 3.32\cr
+  \code{fread_sas()}, 1 thread, \code{factor_levels = 10} \tab 0.90 \tab 1.79 \tab 2.82\cr
+  \code{fread_sas()}, 8 threads, \code{factor_levels = 10} \tab 0.27 \tab 1.43 \tab 1.76\cr
+  \code{fread_sas()}, 8 threads, \code{factor_levels = 100} \tab 0.27 \tab 1.36 \tab 1.61\cr
 }
-For the whole file, \code{fread_sas} was 17 times faster than haven with one
-thread, and 26 times faster with 8 threads. The file was already in memory; the
-first time a file is read, getting it from the disk takes extra time with either
+With \code{factor_levels = 10}, the default, \code{fread_sas} read the whole file 21
+times faster than haven with one thread, and 33 times faster with 8 threads. With
+\code{factor_levels = 0}, which returns all character variables as character, as
+haven does, it was 17 times faster with one thread. The file was already in memory;
+the first time a file is read, getting it from the disk takes extra time with either
 function. The gain depends on the file. It is smallest for character variables in
 which nearly every value is different, such as IDs, because R can only create
-text on one thread.
+new text on one thread.
 
 Files compressed by SAS: a 2-million-row file with 10 numeric and 3 character
 variables, on a 2-core Linux machine, took 7.9 s (\code{COMPRESS=CHAR}) and 8.8 s
@@ -184,10 +187,12 @@ as a child's ID in a file with several visits per child, are read faster.
 Threads: the pages are read from the file by up to \code{nthreads}
 threads (one per 8 MB of each batch; on Windows the file is read by a single
 thread), and numeric variables are decoded by up to \code{nthreads}
-threads, as are character variables read as factors. Other character variables
-are decoded by one thread, because R creates strings one at a time;
-files with many distinct character
-values gain little from more threads. Multithreading needs OpenMP; without
+threads, as are character variables read as factors. For other character
+variables, the threads look up the values that were already seen in an earlier
+batch. Values that are new, which includes all those in the first batch
+(\code{batch_mb}), are handled by one thread, because R creates strings one at a
+time; variables with many distinct values gain less from more threads.
+Multithreading needs OpenMP; without
 it, everything runs on one thread. See \code{\link{SASonic-package}}.
 
 Text: trailing blanks are removed and text is converted from the file's
