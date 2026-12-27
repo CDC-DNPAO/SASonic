@@ -6,8 +6,9 @@
 called XPORT files), the format in which NHANES data, for example, are
 distributed. It reads the file into a \code{data.table}, and is modeled on
 \code{\link{fread_sas}}: the arguments, and the rules for dates, factors and
-variable names, are the same. For numeric data it is about 12 times faster than
-\code{\link[haven]{read_xpt}} in the haven package (see Speed, below).
+variable names, are the same. For numeric data it was 12 to 45 times faster than
+\code{\link[haven]{read_xpt}} in the haven package, depending on the number of
+threads and the computer (see Speed and Large files, below).
 
 \code{\link{sas_vars}} lists the variables in a transport file.
 }
@@ -115,9 +116,12 @@ function.
 
 Large files: \code{fread_xpt} can also read the much larger files of the NHANES
 physical activity monitor. The one for 2005-2006, \code{PAXRAW_D.zip}, has
-74,874,095 rows and 9 variables, and is 449 MB zipped and about 3.7 GB unzipped.
-It can be read without unzipping it first (see the examples); this took 8.5 s on an
-M6 Mac mini, using 10 threads. Whether or not the file is unzipped first, the
+74,874,095 rows and 9 numeric variables, and is 449 MB zipped and about 3.7 GB
+unzipped. On an M5 Pro Mac mini, \code{fread_xpt} read the unzipped \code{.xpt}
+file in 0.6 s with 8 threads, and \code{haven::read_xpt} in 28 s (medians of 3 runs,
+with the file already in memory). \code{fread_xpt} can also read the \code{.zip}
+file without unzipping it first (see the examples); this took 7.3 s, most of it for
+unzipping. Whether or not the file is unzipped first, the
 result takes up 5.4 GB of memory, and up to about 1.5 times that is needed while it
 is read.
 
@@ -142,7 +146,7 @@ Claude (Anthropic), an AI model, in December 2026. Its results were identical to
 those of \code{haven::read_xpt} (haven 2.6.0) for the NHANES transport files in
 the pandas test suite, and for files written by haven in versions 5 and 8. The
 compiled code was also run, on Linux, on 12,000 randomly damaged transport files
-under AddressSanitizer and UndefinedBehaviorSanitizer, and on 300 under
+under AddressSanitizer and UndefinedBehaviorSanitizer, and on 400 under
 ThreadSanitizer, with no crash and no error detected.
 }
 \references{

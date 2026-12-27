@@ -15,7 +15,7 @@
 ## Speed
 
 Seconds to read a SAS data file (`.sas7bdat`) with 2.6 million rows and 116
-variables on an M6 Mac mini (medians of 3 runs):
+variables on an M5 Pro Mac mini (medians of 3 runs):
 
 | Reader | 60 numeric | 56 character | All 116 |
 |:-------|--------:|----------:|----:|
@@ -36,8 +36,10 @@ The gain depends on the file. It is smallest for character variables in which
 nearly every value is different, such as IDs.
 
 Transport files are also read quickly: the NHANES physical activity monitor file
-for 2005-2006, with 75 million rows, took 8.5 seconds with `fread_xpt()` on 10
-threads, straight from its `.zip` file.
+for 2005-2006 has 75 million rows and 9 numeric columns. On the same Mac,
+`fread_xpt()` read the unzipped `.xpt` file in 0.6 seconds with 8 threads, 45 times
+faster than `haven::read_xpt()` (28 seconds). Reading it straight from the `.zip`
+file, which haven cannot do, took 7.3 seconds, most of it for unzipping.
 
 ## Installation
 

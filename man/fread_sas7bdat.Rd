@@ -128,7 +128,7 @@ values \code{.A} to \code{.Z} and \code{._}, becomes \code{NA}. Blank
 character values become \code{""}.
 
 Speed: seconds to read a SAS data file with 2.6 million rows and 116 variables on
-an M6 Mac mini (medians of 3 runs):
+an M5 Pro Mac mini (medians of 3 runs):
 \tabular{lrrr}{
   \strong{Reader} \tab \strong{60 numeric} \tab \strong{56 character} \tab \strong{All 116}\cr
   \code{haven::read_sas()} \tab 5.87 \tab 46.32 \tab 58.15\cr
@@ -246,14 +246,14 @@ is responsible for the code. Results were checked against haven::read_sas()
 expected values published with the pandas test files. During development
 the compiled code was also run, on Linux, on 12,000 randomly damaged copies
 of the test files under AddressSanitizer and UndefinedBehaviorSanitizer, and
-on 600 under ThreadSanitizer (tools that detect memory and threading errors),
+on 500 under ThreadSanitizer (tools that detect memory and threading errors),
 with no crash and no error detected. The decoding of compressed files was
 added in the same way. Its results were identical to haven's on all 33
 compressed files in the test collections of pandas, Parso and ReadStat that
 haven can read, and on 2-million-row files compressed both ways; the five
 other compressed files in those collections were passed to haven. Its compiled
 code was run on 12,000 randomly damaged compressed files under
-AddressSanitizer and UndefinedBehaviorSanitizer, and under ThreadSanitizer
+AddressSanitizer and UndefinedBehaviorSanitizer, and on 300 under ThreadSanitizer
 with LLVM's OpenMP checker (Archer), with no crash and no error detected in
 SASonic's code.
 }

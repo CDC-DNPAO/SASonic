@@ -475,6 +475,22 @@ test_that("C_xpt_crc32 gives the standard checksum", {
   expect_identical(crc32(x), 3421780262)      # 0xCBF43926
   expect_identical(crc32(x[5:9], crc32(x[1:4])), 3421780262)
   expect_identical(crc32(raw(0)), 0)
+  expect_identical(crc32(as.raw(0:255)), 688229491)       # from zlib
+  # 8 bytes are handled at once, and the last few singly: every length, and
+  # every way to split it, must give the same as one byte at a time
+  set.seed(1)
+  x <- as.raw(sample(0:255, 41, TRUE))
+  one <- Reduce(function(crc, b) crc32(b, crc), as.list(x), 0, accumulate = TRUE)
+  for (n in 0:41) {
+    expect_identical(crc32(x[seq_len(n)]), one[[n + 1]])
+    expect_identical(crc32(x[seq_along(x) > n], one[[n + 1]]), one[[42]])
+  }
+  # Any single changed bit is noticed
+  for (i in 1:41) for (bit in 0:7) {
+    y <- x
+    y[i] <- xor(y[i], as.raw(2^bit))
+    if (crc32(y) == one[[42]]) fail(paste("missed a change in byte", i))
+  }
   for (bad in list(-1, 2^32, NA_real_, NaN, 1L, c(0, 0)))
     expect_error(crc32(x, bad), "internal error")
   expect_error(crc32(1:3), "internal error")

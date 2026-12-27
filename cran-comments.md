@@ -16,7 +16,7 @@ This is the first submission of SASonic.
   skipped when it is not installed.
 * The compiled code was also run on Linux on randomly damaged files: 12,000 SAS
   data files (half of them compressed) and 12,000 transport files under
-  AddressSanitizer and UndefinedBehaviorSanitizer, and 600 and 300 under
+  AddressSanitizer and UndefinedBehaviorSanitizer, and 800 and 400 under
   ThreadSanitizer. No errors were detected.
 * The tests use at most 2 threads.
 

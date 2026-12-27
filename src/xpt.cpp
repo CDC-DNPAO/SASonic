@@ -43,21 +43,35 @@ extern "C" SEXP C_xpt_member(SEXP block, SEXP first, SEXP limit) {
 //   block  raw: the next bytes of the data
 //   crc    double: the checksum of the bytes before these (0 at the start)
 // Returns the checksum of all the bytes so far.
+//
+// The bytes are handled 8 at a time ("slicing-by-8"), which is about 4 times
+// as fast as one at a time: table[k][v] is the effect of a byte v that has k
+// more bytes after it in the group, and the 8 effects are combined with XOR.
+// The bytes are taken one by one from the block, so the result does not depend
+// on the machine's byte order.
 extern "C" SEXP C_xpt_crc32(SEXP block, SEXP crc) {
   if (TYPEOF(block) != RAWSXP || TYPEOF(crc) != REALSXP || XLENGTH(crc) != 1)
     Rf_error("internal error: invalid arguments in C_xpt_crc32");
   const double c0 = REAL(crc)[0];
   if (!(c0 >= 0 && c0 <= 4294967295.0))
     Rf_error("internal error: invalid checksum in C_xpt_crc32");
-  uint32_t table[256];
+  uint32_t table[8][256];
   for (uint32_t i = 0; i < 256; i++) {
     uint32_t t = i;
-    for (int k = 0; k < 8; k++) t = (t & 1) ? 0xEDB88320u ^ (t >> 1) : t >> 1;
-    table[i] = t;
+    for (int j = 0; j < 8; j++) t = (t & 1) ? 0xEDB88320u ^ (t >> 1) : t >> 1;
+    table[0][i] = t;
   }
+  for (int k = 1; k < 8; k++)
+    for (int i = 0; i < 256; i++)
+      table[k][i] = (table[k - 1][i] >> 8) ^ table[0][table[k - 1][i] & 0xFF];
   uint32_t c = ~(uint32_t) c0;
   const unsigned char *b = RAW(block);
   const R_xlen_t n = XLENGTH(block);
-  for (R_xlen_t i = 0; i < n; i++) c = table[(c ^ b[i]) & 0xFF] ^ (c >> 8);
+  R_xlen_t i = 0;
+  for (; n - i >= 8; i += 8)
+    c = table[7][b[i] ^ (c & 0xFF)] ^ table[6][b[i + 1] ^ ((c >> 8) & 0xFF)] ^
+        table[5][b[i + 2] ^ ((c >> 16) & 0xFF)] ^ table[4][b[i + 3] ^ (c >> 24)] ^
+        table[3][b[i + 4]] ^ table[2][b[i + 5]] ^ table[1][b[i + 6]] ^ table[0][b[i + 7]];
+  for (; i < n; i++) c = table[0][b[i] ^ (c & 0xFF)] ^ (c >> 8);   // the last few
   return Rf_ScalarReal((double) (uint32_t) ~c);
 }
