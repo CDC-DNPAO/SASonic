@@ -1,4 +1,4 @@
-# SASonic: fast readers for SAS files
+# SASonic: fast readers for SAS files <img src="man/figures/logo.png" align="right" height="138" alt="SASonic logo: a speedometer made of histogram bars, with the needle past the last bar" />
 
 <!-- badges: start -->
 [![License: GPL-3](https://img.shields.io/badge/license-GPL--3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
