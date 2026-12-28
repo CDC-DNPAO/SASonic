@@ -421,6 +421,27 @@ test_that("randomly damaged transport files never crash R", {
   expect_identical(sum(tab), as.integer(4 * reps))
 })
 
+test_that("reading in a forked process does not hang", {
+  # Once the parent process has used OpenMP threads, GCC's OpenMP library waits
+  # forever in a forked process that asks for more than one. Run in a separate R
+  # session with a time limit, so that it would fail here and not hang.
+  skip_on_os("windows")                      # no forking there
+  skip_if_not_installed("callr")
+  skip_if_not(testthat::is_checking() || identical(Sys.getenv("NOT_CRAN"), "true"),
+              "needs the installed package")
+  n <- 30000                                 # threads are used above 10,000 rows
+  f <- make_xpt(data.frame(X = seq_len(n) + 0, G = rep(c("a", "b", "c"), n / 3)))
+  same <- callr::r(function(f) {
+    library(SASonic)
+    data.table::setDTthreads(2)              # CRAN allows at most 2 threads
+    read <- function(...) as.list(as.data.frame(fread_xpt(f, factor_levels = 0, ...)))
+    parent <- read(nthreads = 2)
+    child <- parallel::mclapply(1:2, function(i) read(nthreads = 2), mc.cores = 2)
+    c(identical(child[[1]], parent), identical(child[[2]], parent), length(parent$X) == 30000)
+  }, list(f), timeout = 60)
+  expect_identical(same, c(TRUE, TRUE, TRUE))
+})
+
 # ---- 5. looking for another dataset ------------------------------------------
 
 test_that("C_xpt_member finds a header only where a record can start", {

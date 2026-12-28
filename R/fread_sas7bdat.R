@@ -19,11 +19,10 @@
 #                        threads at once; on Windows R's readBin() is used),
 #                        and decodes the selected variables from every row of
 #                        a batch, after checking again that every row and
-#                        variable it reads lies inside the batch. Numeric
-#                        variables (and text read as factors) are decoded by
-#                        several threads; other character variables on R's
-#                        main thread only, because R's string table is not
-#                        thread-safe.
+#                        variable it reads lies inside the batch. Several
+#                        threads do this, except that text that is new is
+#                        made into R strings on R's main thread, because R's
+#                        string table is not thread-safe.
 # haven decodes a file one value at a time through callbacks; decoding whole
 # pages at once is what makes this faster (about 5x for numeric data on one
 # thread).
@@ -64,9 +63,10 @@
 # format an "hms"/"difftime" vector of seconds.
 #
 # Factors: character variables with at most factor_levels (default 10) distinct
-# values become factors; factor_levels = 0 keeps all of them as character. The number is not stored in the file, so
-# the C++ code starts every character variable as factor codes and switches
-# it to character if one value too many turns up. Levels are sorted here at
+# values become factors; factor_levels = 0 keeps all of them as character. The
+# number is not stored in the file, so the C++ code starts every character
+# variable as factor codes and switches it to character if one value too many
+# turns up. Levels are sorted here at
 # the end (byte order, as sort(method = "radix")), and the codes renumbered.
 #
 # Variable names: SAS names that are not syntactic R names get a leading
@@ -161,8 +161,6 @@ sb_r_names <- function(x) {
   x
 }
 
-# Positions in `sas_names` of the variables in `cols` (all if NULL). Each
-# name may be given as the SAS name or as the R name from sb_r_names().
 # SAS does not treat the years 4000 and 8000 as leap years, so from 1 March 4000
 # its dates are a day behind R's, and from 1 March 8000 two days. This matters
 # for 31DEC9999, often used for "no end date". `day` is 1 for dates and 86400 for
@@ -172,6 +170,8 @@ sb_sas_leap <- function(x, day) {
   x + day * ((x >= 745154 * day) + (x >= 2206123 * day))
 }
 
+# Positions in `sas_names` of the variables in `cols` (all if NULL). Each
+# name may be given as the SAS name or as the R name from sb_r_names().
 sb_match_cols <- function(cols, sas_names) {
   if (is.null(cols)) return(seq_along(sas_names))
   sel <- match(cols, sas_names)
@@ -347,7 +347,7 @@ sb_finish <- function(out, v, sel, factor_levels, lev, nlev, seen_text, encoding
   text <- v$type[sel] != "double" & (factor_levels == 0L | nlev < 0L)
   for (k in which(text)) {
     if (is.integer(out[[k]])) {
-      s <- seen_text[[k]]                   # list(slots, strings, count)
+      s <- seen_text[[k]]                   # list(slots, strings, count, ...)
       .Call(C_sas7bdat_text, out, k, sb_utf8(s[[2L]][seq_len(s[[3L]])], encoding))
       seen_text[k] <- list(NULL)
     }

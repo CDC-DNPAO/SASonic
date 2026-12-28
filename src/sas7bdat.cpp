@@ -116,6 +116,8 @@
 // It has to be the main thread because R's string table is not thread-safe.
 // In the first batch the tables are empty, so only the second pass is needed;
 // that also holds for a variable that is read as one string per row.
+// In a forked process (parallel::mclapply()) one thread is used: see
+// get_threads().
 //
 // Safety: nothing passed in is trusted. Before any byte is read, every page
 // index, every block of rows and every variable (offset + width) is checked to
@@ -216,8 +218,20 @@ static void check_int(SEXP x, R_xlen_t n, const char *name) {
              name, (long long) n);
 }
 
+// The number of threads to use. In a process made by fork(), such as those of
+// parallel::mclapply(), it is always 1: if the parent process has already used
+// OpenMP threads, GCC's OpenMP library waits forever in the child when it is
+// asked for more than one. A child is recognized by its process number, which
+// differs from the one in which this file was loaded.
+#ifndef _WIN32
+static const pid_t load_pid = getpid();
+#endif
+
 static int get_threads(SEXP nthreads) {
-  int nth = Rf_asInteger(nthreads);
+#ifndef _WIN32
+  if (getpid() != load_pid) return 1;
+#endif
+  const int nth = Rf_asInteger(nthreads);
   return (nth == NA_INTEGER || nth < 1) ? 1 : nth;
 }
 

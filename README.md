@@ -43,14 +43,18 @@ file, which haven cannot do, took 7.3 seconds, most of it for unzipping.
 
 ## Installation
 
-SASonic is not on CRAN yet. To install it from GitHub:
+```r
+install.packages("SASonic")
+```
+
+Or, for the development version on GitHub:
 
 ```r
-# install.packages("remotes")
+install.packages("remotes")
 remotes::install_github("CDC-DNPAO/SASonic")
 ```
 
-This needs a C++ compiler: Rtools on Windows, or Apple's command-line tools
+The GitHub version needs a C++ compiler: Rtools on Windows, or Apple's command-line tools
 (`xcode-select --install`) on macOS.
 
 ## Usage
@@ -94,8 +98,8 @@ it is installed, with a message.
 ## Multi-threading
 
 The functions use several threads to read the file and to decode the variables.
-Only text that has not been seen before is handled by a single thread. Results are identical for any number of threads. The
-number follows `data.table::getDTthreads()` and can be changed with
+Only text that has not been seen before is handled by a single thread. Results
+are identical for any number of threads. The number follows `data.table::getDTthreads()` and can be changed with
 `data.table::setDTthreads()`.
 
 When SASonic is installed, a `configure` script tests whether OpenMP works and
@@ -124,8 +128,8 @@ of [ReadStat](https://github.com/WizardMac/ReadStat) (Evan Miller),
 [pandas](https://github.com/pandas-dev/pandas) and
 [Parso](https://github.com/epam/parso) worked out; see `inst/COPYRIGHTS`.
 
-Use of AI. All the code was written with Claude, an AI model from Anthropic.
-David Freedman reviewed the changes and is responsible for the package.
+Use of AI. Claude, an AI model from Anthropic, wrote all the code under the
+supervision of David Freedman, who is responsible for the package.
 
 SAS is a registered trademark of SAS Institute Inc., which is not connected with
 this package.

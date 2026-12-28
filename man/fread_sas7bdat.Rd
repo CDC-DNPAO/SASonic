@@ -154,6 +154,9 @@ value is the level \code{""}, not \code{NA}. Some cautions:
   \code{as.numeric(x)} on a factor returns the level numbers, not the
   values. Use \code{as.numeric(as.character(x))}.
 }
+With data.table loaded, \code{d[, names(.SD) := lapply(.SD, as.character),
+.SDcols = is.factor]} turns all the factors in \code{d} back into character
+variables.
 
 Limited memory: if a large file needs more memory than your computer has, try
 reading only the variables you need, with \code{cols}, and increasing
@@ -176,7 +179,9 @@ batch. Values that are new, which includes all those in the first batch
 (\code{batch_mb}), are handled by one thread, because R creates strings one at a
 time; variables with many distinct values gain less from more threads.
 Multithreading needs OpenMP; without
-it, everything runs on one thread. See \code{\link{SASonic-package}}.
+it, everything runs on one thread. In processes forked by
+\code{\link[parallel]{mclapply}}, one thread is used; keep \code{nthreads} at its
+default there. See \code{\link{SASonic-package}}.
 
 Text: trailing blanks are removed and text is converted from the file's
 encoding, which is recorded in the file, to UTF-8.
@@ -212,11 +217,9 @@ Use \code{all.equal(..., check.attributes=FALSE)}.
 
 \section{Development}{
 \code{fread_sas} was written as part of the cdcanthro package, and moved to
-SASonic before its first release. It was developed with extensive use of Claude Opus 5.5
-(Anthropic), an AI model, in December 2026. Claude wrote most of the R and C++
-code, and the tests from the maintainer's specifications;
-David Freedman reviewed the changes, tested the function on his own data, and
-is responsible for the code. Results were checked against haven::read_sas()
+SASonic before its first release. Claude, an AI model from Anthropic, wrote all the
+code in December 2026, under the supervision of David Freedman, who reviewed the
+changes, tested the function on his own data, and is responsible for the code. Results were checked against haven::read_sas()
 (haven 2.5.4) and against
 expected values published with the pandas test files. During development
 the compiled code was also run, on Linux, on 12,000 randomly damaged copies
@@ -241,7 +244,6 @@ format catalogs and the files that \code{fread_sas} passes to it.
 \examples{
 # A small file: 500 children from a national survey (NHANES)
 f <- system.file("extdata", "nhanes_sample.sas7bdat", package = "SASonic")
-# somewhat similar to f <- "~/Library/R/arm64/4.6/library/SASonic/extdata/nhanes_sample.sas7bdat"
 
 sas_vars(f)
 
@@ -249,20 +251,17 @@ d <- fread_sas(f, factor_levels = 10)
 d
 attr(d$wt, "label")
 
-# If you want to convert factors in a data.table back to character variables:
-# dt[, names(.SD) := lapply(.SD, as.character), .SDcols = is.factor]
-
 # Read only some variables, and only the first 10 rows
 fread_sas(f, cols = c("sex", "agedays", "wt", "ht"), n_max = 10)
 
 # The result is a data.table: mean weight and height by sex
 d[, .(n = .N, wt = mean(wt, na.rm = TRUE), ht = mean(ht, na.rm = TRUE)), by = sex]
 
-\dontrun{
 # Compare with haven: d1 from read_sas, d2 from fread_sas (no factors)
-d1 <- haven::read_sas(f)
-d2 <- fread_sas(f, factor_levels = 0)
-all.equal(d1, d2, check.attributes = FALSE)
+if (requireNamespace("haven", quietly = TRUE)) {
+  d1 <- haven::read_sas(f)
+  d2 <- fread_sas(f, factor_levels = 0)
+  all.equal(d1, d2, check.attributes = FALSE)
 }
 }
 \keyword{IO}

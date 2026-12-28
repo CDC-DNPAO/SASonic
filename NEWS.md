@@ -7,6 +7,8 @@ were never in a CRAN release of it.
   files compressed with COMPRESS=CHAR or COMPRESS=BINARY, from any platform.
 * fread_xpt() reads SAS transport files (.xpt), such as NHANES and BRFSS data
   files, also from a .zip file.
+* fread_sas() and fread_xpt() are much faster than the corresponding haven functions
+  for SAS datasets
 * sas_vars() lists the variables in either kind of file: names, types, labels
   and formats.
 * Dates and datetimes after February 4000 are converted correctly: SAS does not

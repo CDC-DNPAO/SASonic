@@ -15,6 +15,9 @@ SASonic reads SAS files into R, as a \code{data.table}. SAS is not needed.
 Whole pages of rows are decoded at once in compiled code, using several threads,
 which makes these functions several times faster than those in the haven package.
 See the help page of each function for timings.
+
+SAS is a registered trademark of SAS Institute Inc., which is not connected with
+this package.
 }
 \section{Threads}{
 The number of threads follows \code{data.table::getDTthreads()}, and can be

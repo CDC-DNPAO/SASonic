@@ -141,8 +141,8 @@ see \code{factor_levels}). For a \code{.zip} file that holds more than one
 files (without \code{.xpt}).
 }
 \section{Development}{
-Like \code{\link{fread_sas}}, \code{fread_xpt} was developed with extensive use of
-Claude (Anthropic), an AI model, in December 2026. Its results were identical to
+Like \code{\link{fread_sas}}, \code{fread_xpt} was written by Claude, an AI model
+from Anthropic, under the supervision of David Freedman, in December 2026. Its results were identical to
 those of \code{haven::read_xpt} (haven 2.6.0) for the NHANES transport files in
 the pandas test suite, and for files written by haven in versions 5 and 8. The
 compiled code was also run, on Linux, on 12,000 randomly damaged transport files
@@ -185,12 +185,14 @@ bmx <- fread_xpt("nhanes.zip", member = "bmx")
 l <- fread_xpt("nhanes.zip", member = "all")     # a list: l$demo and l$bmx
 
 # 75 million rows: the NHANES 2005-2006 physical activity monitor (449 MB)
-options(timeout = 3600)       # the default, 60 seconds, is too short for this
+z <- file.path(tempdir(), "PAXRAW_D.zip")
+old <- options(timeout = 3600)   # the default, 60 seconds, is too short for this
 download.file(paste0("https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2005/",
-                     "DataFiles/PAXRAW_D.zip"), "PAXRAW_D.zip", mode = "wb")
-pax <- fread_xpt("PAXRAW_D.zip")
+                     "DataFiles/PAXRAW_D.zip"), z, mode = "wb")
+options(old)
+pax <- fread_xpt(z)
 # Or only some of the variables, which needs less memory
-pax <- fread_xpt("PAXRAW_D.zip", cols = c("SEQN", "PAXDAY", "PAXHOUR", "PAXINTEN"))
+pax <- fread_xpt(z, cols = c("SEQN", "PAXDAY", "PAXHOUR", "PAXINTEN"))
 }
 }
 \keyword{IO}

@@ -13,3 +13,4 @@
 (^|/)\.Rapp\.history$
 CONFLICT
 ^CRAN-SUBMISSION$
+^preview\.html$

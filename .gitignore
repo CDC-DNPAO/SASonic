@@ -19,3 +19,4 @@ config.log
 omp-test-*
 build/
 .Rproj.user/
+preview.html
