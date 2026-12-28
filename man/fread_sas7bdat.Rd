@@ -1,6 +1,5 @@
 \name{fread_sas}
 \alias{fread_sas}
-\alias{sas_vars}
 \title{Fast Read of SAS .sas7bdat Data Files}
 \description{
 \code{fread_sas} is a fast reader for SAS data: it reads a SAS data file
@@ -12,23 +11,16 @@ faster than \code{\link[haven]{read_sas}} in the haven package (see Speed,
 below). Reading only the variables that are needed
 (\code{cols}) is faster still.
 
-\code{sas_vars} lists the variables in a file (name, type, width,
-format and label) without reading any data. It also accepts SAS transport files
-(\code{.xpt}), which are read with \code{\link{fread_xpt}}; most of these do
-not state their number of rows, so \code{sas_vars} looks through the whole file to
-count them.
+\code{\link{sas_vars}} lists the variables in a file without reading the data.
 }
 \usage{
 fread_sas(file, cols = NULL, n_max = Inf, dates = TRUE,
           labels = TRUE, batch_mb = 64, fallback = TRUE,
           nthreads = data.table::getDTthreads(),
           factor_levels = 10)
-
-sas_vars(file, member = NULL, trailing = TRUE)
 }
 \arguments{
-  \item{file}{Path to a \code{.sas7bdat} file (for \code{sas_vars}, also a
-    \code{.xpt} file, or a \code{.zip} file that holds one or more).}
+  \item{file}{Path to a \code{.sas7bdat} file.}
   \item{cols}{Character vector of the variables to read, in the order wanted
     in the result. \code{NULL} (the default) reads all variables. Names must
     match exactly, including case. A variable whose name is changed in R (see
@@ -61,11 +53,6 @@ sas_vars(file, member = NULL, trailing = TRUE)
     at most 10,000) or fewer distinct values are returned as factors,
     and those with more as character. Use 0 to return all character
     variables as character. See Factors, in Details.}
-  \item{member}{Only for a \code{.zip} file that holds more than one
-    \code{.xpt} file: the name of one of these, or \code{"all"} for a named list
-    with the variables of each (see \code{\link{fread_xpt}}).}
-  \item{trailing}{If \code{TRUE}, blanks at the end of the file name do not matter
-    (see \code{\link{fread_xpt}}).}
 }
 \details{
 SAS does not publish the sas7bdat format. The parser is written in R and C++ and
@@ -80,7 +67,7 @@ both byte orders.
 \strong{Supported:} uncompressed files from any platform; numeric variables
 of any storage length, both the usual 8 bytes and the 2 to 7 bytes that a SAS
 \code{LENGTH} statement can set (see \code{width} in the result of
-\code{sas_vars}); character variables of any length; files in which
+\code{\link{sas_vars}}); character variables of any length; files in which
 rows were deleted (deleted rows are left out of the result); and files
 compressed with \code{COMPRESS=CHAR} (RLE) or \code{COMPRESS=BINARY} (RDC).
 
@@ -101,17 +88,14 @@ and (when all rows are read) that the number of rows found matches the
 file's header. Anything else is read with \code{haven::read_sas()} instead,
 with a message saying why: rows that SAS moved or marked as deleted,
 compression codes on which the readers differ, a row that does not
-decompress exactly, or any other unusual layout. \code{attr(sas_vars(file),
-"compression")} is \code{"none"}, \code{"RLE"} or \code{"RDC"}; some of
-the reasons for passing a file to haven are found only while reading it.
+decompress exactly, or any other unusual layout.
 
 \strong{Not decoded:} the rare uncompressed files that store rows inside
 their metadata, compressed files in the cases above, and compression methods
 other than RLE and RDC. These are recognized and, with \code{fallback = TRUE}
 and haven installed, read with \code{haven::read_sas()}, at haven's speed.
-\code{attr(sas_vars(file), "unsupported")} shows whether a file is one of
-these, as far as can be told without reading the data; it is \code{NULL} for
-other files.
+\code{\link{sas_vars}} shows whether a file is compressed, and whether it is one
+of these, as far as can be told without reading the data.
 
 Variable names: SAS allows some variable names that are not valid in
 R, and these get a leading \code{"."} so they can be used without
@@ -120,8 +104,7 @@ backticks: names starting with an underscore (e.g. \code{_TYPE_} and
 and names that are R's reserved words, such as \code{if}, which becomes
 \code{.if}. Reserved words are case-sensitive in R, so names such as
 \code{If} or \code{na} are not changed. Other names are kept exactly as
-stored in the file. \code{sas_vars} lists the names as stored in the
-file.
+stored in the file.
 
 Missing values: every SAS missing value, including the special missing
 values \code{.A} to \code{.Z} and \code{._}, becomes \code{NA}. Blank
@@ -196,8 +179,7 @@ Multithreading needs OpenMP; without
 it, everything runs on one thread. See \code{\link{SASonic-package}}.
 
 Text: trailing blanks are removed and text is converted from the file's
-encoding (recorded in the file; see \code{attr(sas_vars(file),
-"encoding")}) to UTF-8.
+encoding, which is recorded in the file, to UTF-8.
 
 Damaged files: every count, offset and length read from the file is checked
 before it is used, in R and again in the compiled code, so a damaged or
@@ -215,20 +197,13 @@ distinct values are factors (unless \code{factor_levels = 0}); deleted rows are 
 (\code{.sas7bcat}) are not read.
 }
 \value{
-\code{fread_sas} returns a \code{data.table} with one column per
+A \code{data.table} with one column per
 variable: \code{double} for numeric variables (or \code{Date},
 \code{POSIXct} or \code{hms}/\code{difftime}, see \code{dates}) and
 \code{character} for character variables (or \code{factor}, see
 \code{factor_levels}).
 
-\code{sas_vars} returns a \code{data.frame} with columns \code{name},
-\code{type} (\code{"double"} or \code{"character"}), \code{width} (bytes),
-\code{format} and \code{label}. Its attributes \code{rows} and
-\code{encoding} give the number of rows and the file's text encoding,
-\code{compression} is \code{"none"}, \code{"RLE"} (\code{COMPRESS=CHAR})
-or \code{"RDC"} (\code{COMPRESS=BINARY}), and the attribute
-\code{unsupported} is present for files that \code{fread_sas} passes to
-haven. Note that
+Note that
 \code{all.equal(haven::read_sas output, fread_sas output)} is not TRUE because
 (1) \code{read_sas} returns a tibble and \code{fread_sas} returns a data.table
 and (2) \code{read_sas} attaches a meta object (SAS format, width, etc.) to each column.
@@ -258,6 +233,7 @@ with LLVM's OpenMP checker (Archer), with no crash and no error detected in
 SASonic's code.
 }
 \seealso{
+\code{\link{sas_vars}} to list the variables in a file,
 \code{\link{fread_xpt}} for SAS transport files (\code{.xpt}), and
 \code{\link[haven]{read_sas}} in the haven package, which also reads
 format catalogs and the files that \code{fread_sas} passes to it.
