@@ -20,3 +20,6 @@ omp-test-*
 build/
 .Rproj.user/
 preview.html
+/doc/
+/Meta/
+inst/doc

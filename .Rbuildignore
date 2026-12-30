@@ -14,3 +14,5 @@
 CONFLICT
 ^CRAN-SUBMISSION$
 ^preview\.html$
+^doc$
+^Meta$

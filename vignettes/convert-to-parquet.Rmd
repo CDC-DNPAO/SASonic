@@ -1,0 +1,197 @@
+---
+title: "Converting many SAS files to Parquet"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Converting many SAS files to Parquet}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+# The code is run only if arrow is installed and can use zstd
+run <- requireNamespace("arrow", quietly = TRUE) &&
+  arrow::codec_is_available("zstd")
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = run)
+```
+
+If you use the same SAS files again and again, it can be worth converting them once
+to [Parquet](https://parquet.apache.org), a format that R, Python, DuckDB and many
+other programs can read. Parquet files are usually much smaller than SAS files, are
+quick to read, and let you read only the variables you need.
+
+This vignette shows how to convert a folder of `.sas7bdat` files with `fread_sas()`
+and the [arrow](https://arrow.apache.org/docs/r/) package, first one file at a time
+and then several at once.
+
+## How long does it take?
+
+These are the times to convert 13 SAS files, 18.3 GB in all, on an M5 Pro Mac mini with
+48 GB of memory (medians of 3 runs). The largest file was 2.3 GB, and all files were on
+the internal drive. Before each run, files held in memory were cleared, so the times
+include reading from the drive.
+
+| Method | Seconds |
+|:-------|------:|
+| One file at a time, 8 threads | 51 |
+| 6 files at once, 2 threads each | 17 |
+
+Converting 6 files at once was 3 times as fast. The Parquet files were 2.4 GB in
+all, 87% smaller than the SAS files. If your files are on an external or network drive,
+it will probably take longer.
+
+## Files for the examples
+
+The examples use three copies of a small file that comes with SASonic, and a fourth
+that is cut short, to show what happens if a file is damaged. For your own files, set
+`in_dir` and `out_dir` to your folders and skip the rest of this step.
+
+```{r files}
+in_dir  <- file.path(tempdir(), "sas_files")         # the SAS files
+out_dir <- file.path(tempdir(), "parquet_files")     # the Parquet files
+dir.create(in_dir)
+
+f <- system.file("extdata", "nhanes_sample.sas7bdat", package = "SASonic")
+file.copy(f, file.path(in_dir, c("year1.sas7bdat", "year2.sas7bdat", "year3.sas7bdat")))
+writeBin(readBin(f, "raw", 9000), file.path(in_dir, "damaged.sas7bdat"))
+```
+
+## A function that converts one file
+
+```{r convert}
+convert <- function(f, out_dir, nthreads, ext = "parquet") {
+  name <- sub("\\.sas7bdat$", "", basename(f))
+  out <- file.path(out_dir, paste0(name, ".", ext))
+  tryCatch({
+    d <- SASonic::fread_sas(f, nthreads = nthreads, factor_levels = 100)
+    arrow::write_parquet(d, out, compression = "zstd")
+    ok <- nrow(arrow::open_dataset(out)) == nrow(d)      # were all rows written?
+    data.frame(file = basename(f), rows = nrow(d), ok = ok, problem = "")
+  }, error = function(e)
+    data.frame(file = basename(f), rows = NA, ok = FALSE, problem = conditionMessage(e)))
+}
+```
+
+The function returns one row with the name of the file, the number of rows, and the
+error message if there was a problem. Because of `tryCatch()`, one bad file doesn't
+stop the others. A Parquet file that already has the same name is replaced.
+
+* `ext` is the extension of the Parquet files, without the dot. For example, with
+  `ext = "pq"`, `year1.sas7bdat` becomes `year1.pq`. Give it in the call to `lapply()`
+  or `parLapplyLB()` below, after `nthreads`. The extension makes no difference to
+  arrow.
+* `compression = "zstd"` makes the files smaller than arrow's default (snappy) does,
+  and takes little extra time. No information is lost.
+* `factor_levels = 100` reads character variables with 100 or fewer distinct values
+  as factors, which use less memory. Use `factor_levels = 0` if you want them all as
+  character.
+
+## One file at a time
+
+This is the simplest way, and it uses the least memory. Each file is read with
+several threads.
+
+```{r lapply}
+files <- list.files(in_dir, "\\.sas7bdat$", full.names = TRUE)
+if (length(files) == 0) stop("No .sas7bdat files in ", in_dir)
+dir.create(out_dir, showWarnings = FALSE)
+
+res <- lapply(files, convert, out_dir = out_dir, nthreads = 2)
+res <- do.call(rbind, res)
+
+res[!res$ok, ]                           # files with a problem
+```
+
+The damaged file is listed, and the others were converted. With your own files, this
+table should be empty.
+
+```{r list}
+list.files(out_dir)
+```
+
+With large files, use more threads, for example `nthreads = 8` if your computer has
+8 or more cores.
+
+## Several files at once
+
+`makePSOCKcluster()`, from the parallel package that comes with R, starts several
+new R sessions, called workers. Each one converts a file, and then takes the next
+one that is waiting. This works on Windows, macOS and Linux, and in RStudio.
+
+```{r cluster}
+library(parallel)
+
+workers <- 2
+cl <- makePSOCKcluster(workers)
+res <- tryCatch(
+  parLapplyLB(cl, files, convert, out_dir = out_dir, nthreads = 1, chunk.size = 1),
+  finally = stopCluster(cl))             # stops the workers, even after an error
+res <- do.call(rbind, res)
+
+res[!res$ok, ]                           # files with a problem
+```
+
+`mclapply()`, also from the parallel package, is not a good choice here. It converts
+only one file at a time on Windows, can be unreliable in RStudio, and `fread_sas()`
+uses only one thread in it.
+
+## How many workers?
+
+**Memory** is usually the limit. Each worker holds a whole table, and needs more than
+that while it reads and writes. In our tests with files of 0.5 to 0.8 GB, a worker
+needed 1.5 to 3 times the size of the SAS file, so 6 workers and 2 GB files could need
+up to 36 GB. The 6 workers in the timings above ran on a computer with 48 GB. If SAS
+compressed the files (`COMPRESS=YES`), the tables are larger than the files, and more
+is needed. Start with a few files and 2 to 4 workers, and look at the use of memory
+while they run.
+
+**Cores.** Keep workers × `nthreads` at or below the number of cores
+(`parallel::detectCores()`). Two threads for each worker is a reasonable start.
+
+If a worker runs out of memory, the operating system may stop it. `parLapplyLB()` then
+ends with an error such as `error reading from connection`, and the Parquet files that
+were being written are incomplete. Use fewer workers, and convert all the files again.
+
+## Using the Parquet files
+
+Read one file, or only some of its variables:
+
+```{r read}
+d <- arrow::read_parquet(file.path(out_dir, "year1.parquet"))
+dim(d)
+
+d <- arrow::read_parquet(file.path(out_dir, "year1.parquet"),
+                         col_select = c("seqn", "sex", "bmi"))
+head(d, 3)
+```
+
+The result is a data frame. For files made with `convert()`, it is also a `data.table`,
+because `fread_sas()` returns one and arrow keeps that information in the file. For
+Parquet files from other sources, it is usually a tibble. In both cases, use `setDT()`
+before you work with it as a `data.table`. It turns a tibble into a `data.table`, and
+it prevents a warning the first time you add a variable with `:=`.
+
+```{r setdt, message = FALSE}
+library(data.table)
+
+class(d)
+setDT(d)                                 # no need to assign the result
+d[, female := sex == 2]                   # adds a variable
+head(d, 3)
+```
+
+Factors, dates and variable labels are the same as those from `fread_sas()`:
+
+```{r same}
+d <- arrow::read_parquet(file.path(out_dir, "year1.parquet"))
+all.equal(d, SASonic::fread_sas(f, factor_levels = 100))
+```
+
+If the files have the same variables and the folder holds only Parquet files,
+`arrow::open_dataset(out_dir)` treats the whole folder as one table, and you can select rows and variables with dplyr before anything
+is read into memory. A character variable can be a factor in one file and character in
+another, because this depends on the number of distinct values in each file. Arrow can
+combine the two, but with `factor_levels = 0` the type is the same in every file.
+
+```{r clean, include = FALSE}
+unlink(c(in_dir, out_dir), recursive = TRUE)
+```

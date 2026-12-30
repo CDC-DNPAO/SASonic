@@ -36,5 +36,7 @@ ByteCompile: true
 Depends: R (>= 3.5.0)
 SystemRequirements: zlib (optional, reads zipped files faster)
 Imports: data.table (>= 1.15.0), utils
-Suggests: callr, haven, testthat (>= 3.1.5)
+Suggests: arrow, callr, haven, knitr, parallel, rmarkdown,
+    testthat (>= 3.1.5)
+VignetteBuilder: knitr
 Config/testthat/edition: 3

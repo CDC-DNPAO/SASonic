@@ -87,6 +87,9 @@ If a large file needs more memory than your computer has, read only the
 variables you need (`cols`), and raise `factor_levels` to, for example, 100. See
 `?fread_sas` and `?fread_xpt` for details.
 
+To convert a folder of SAS files to Parquet, several files at once, see
+`vignette("convert-to-parquet", package = "SASonic")`.
+
 ## Accuracy
 
 Results are tested against `haven::read_sas()`, `haven::read_xpt()` and the
