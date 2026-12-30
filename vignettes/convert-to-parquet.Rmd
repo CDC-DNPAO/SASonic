@@ -21,7 +21,8 @@ quick to read, and let you read only the variables you need.
 
 This vignette shows how to convert a folder of `.sas7bdat` files with `fread_sas()`
 and the [arrow](https://arrow.apache.org/docs/r/) package, first one file at a time
-and then several at once.
+and then several at once. The nanoparquet package is much smaller and also writes
+Parquet files, but it doesn't keep variable labels.
 
 ## How long does it take?
 

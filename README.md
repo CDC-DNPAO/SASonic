@@ -58,6 +58,15 @@ The GitHub version needs a C++ compiler: Rtools on Windows, or Apple's command-l
 (`xcode-select --install`) on macOS. On Linux, also install zlib's development
 files (`zlib1g-dev` on Ubuntu, `zlib-devel` on Fedora) to read zipped files faster.
 
+The GitHub version is installed without the vignette, which shows how to convert many
+SAS files to Parquet. To include it, install the packages it uses first. Building it
+also needs pandoc, which comes with RStudio.
+
+```r
+install.packages(c("arrow", "knitr", "rmarkdown"))
+remotes::install_github("CDC-DNPAO/SASonic", build_vignettes = TRUE)
+```
+
 ## Usage
 
 ```r
