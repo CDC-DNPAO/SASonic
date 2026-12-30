@@ -1,15 +1,18 @@
 #!/bin/sh
 # ---------------------------------------------------------------------------
-# configure -- decides whether SASonic's C++ code can use OpenMP.
+# configure -- decides whether SASonic's C++ code can use OpenMP and zlib.
 #
 # R runs this script automatically (on macOS and Linux, not Windows) before
-# it compiles anything in src/. It does three things:
+# it compiles anything in src/. It does four things:
 #   1. Writes a tiny C++ test program that only gives the right answer if
 #      OpenMP is really working.
 #   2. Tries to compile, load and run that program with a few candidate sets
 #      of compiler/linker flags, stopping at the first set that works.
-#   3. Copies src/Makevars.in to src/Makevars, filling in the winning flags
-#      (or no flags, in which case SASonic is built single-threaded).
+#   3. Does the same for the zlib library, with one set of flags. Without
+#      zlib, zipped transport files are unzipped by R itself, which is slower.
+#   4. Copies src/Makevars.in to src/Makevars, filling in the winning flags
+#      (or no flags, in which case SASonic is built single-threaded, or
+#      without zlib).
 #
 # On CRAN's Mac build machine, candidate 2 (-Xclang -fopenmp with R's own
 # libomp.dylib) is the one that should succeed, which is what makes the
@@ -127,16 +130,66 @@ else
   echo "*** Results are the same; only the speed is affected."
 fi
 
+# ---------------------------------------------------------------------------
+# Step 3: zlib. The library itself is always there, as R needs it, but the
+# header file zlib.h and what is needed to link to it may not be. The test
+# program unzips 5 bytes ("hello", as a zip file would hold them) with the
+# functions that src/xpt.cpp uses, and gives 1 if the result is right.
+# ---------------------------------------------------------------------------
+cat > "${TESTDIR}/test-zlib.cpp" <<'EOF'
+#include <cstring>
+#include <zlib.h>
+extern "C" void test_zlib(int *result) {
+  static const unsigned char in[] = {0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x07, 0x00};
+  unsigned char zipped[sizeof(in)], out[16];
+  std::memcpy(zipped, in, sizeof(in));
+  z_stream s;
+  std::memset(&s, 0, sizeof(s));
+  *result = 0;
+  if (inflateInit2(&s, -15) != Z_OK) return;
+  s.next_in = zipped;
+  s.avail_in = sizeof(zipped);
+  s.next_out = out;
+  s.avail_out = sizeof(out);
+  const int status = inflate(&s, Z_NO_FLUSH);
+  if (status == Z_STREAM_END && s.avail_out == sizeof(out) - 5 &&
+      std::memcmp(out, "hello", 5) == 0 &&
+      (crc32(0, out, 5) & 0xFFFFFFFFUL) == 0x3610A686UL) *result = 1;
+  inflateEnd(&s);
+}
+EOF
+
+ZLIB_CPPFLAGS=""
+ZLIB_LIBS=""
+printf "%s" "* checking whether zlib works ... "
+if ( cd "${TESTDIR}" && \
+     PKG_CXXFLAGS="" PKG_LIBS="-lz" \
+       "${R_HOME}/bin/R" CMD SHLIB test-zlib.cpp ) >> config.log 2>&1 && \
+   ( cd "${TESTDIR}" && "${R_HOME}/bin/Rscript" -e '
+      dyn.load(paste0("test-zlib", .Platform$dynlib.ext))
+      ans <- .C("test_zlib", result = integer(1))$result
+      stopifnot(identical(ans, 1L))' ) >> config.log 2>&1; then
+  echo "yes"
+  ZLIB_CPPFLAGS="-DSASONIC_ZLIB"
+  ZLIB_LIBS="-lz"
+else
+  echo "no"
+  echo "*** The zlib library cannot be used; zipped transport files will be unzipped"
+  echo "*** by R. Results are the same; only the speed is affected. To use zlib,"
+  echo "*** install zlib1g-dev (Debian, Ubuntu) or zlib-devel (Fedora, Red Hat)."
+fi
+
 # Clean up the test folder.
 rm -rf "${TESTDIR}"
 
 # ---------------------------------------------------------------------------
-# Step 3: write src/Makevars from the template src/Makevars.in, replacing
-# the placeholders @OPENMP_CXXFLAGS@ and @OPENMP_LIBS@ with the flags chosen
-# above. The | characters are sed's separators (the flags never contain |).
+# Step 4: write src/Makevars from the template src/Makevars.in, replacing
+# the placeholders between @ signs with the flags chosen above. The | characters are sed's separators (the flags never contain |).
 # ---------------------------------------------------------------------------
 sed -e "s|@OPENMP_CXXFLAGS@|${OPENMP_CXXFLAGS}|" \
     -e "s|@OPENMP_LIBS@|${OPENMP_LIBS}|" \
+    -e "s|@ZLIB_CPPFLAGS@|${ZLIB_CPPFLAGS}|" \
+    -e "s|@ZLIB_LIBS@|${ZLIB_LIBS}|" \
     src/Makevars.in > src/Makevars
 
 echo "* src/Makevars:"

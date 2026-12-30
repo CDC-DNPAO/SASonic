@@ -120,7 +120,7 @@ physical activity monitor. The one for 2005-2006, \code{PAXRAW_D.zip}, has
 unzipped. On an M5 Pro Mac mini, \code{fread_xpt} read the unzipped \code{.xpt}
 file in 0.6 s with 8 threads, and \code{haven::read_xpt} in 28 s (medians of 3 runs,
 with the file already in memory). \code{fread_xpt} can also read the \code{.zip}
-file without unzipping it first (see the examples); this took 7.3 s, most of it for
+file without unzipping it first (see the examples); this took 2.3 s, most of it for
 unzipping. Whether or not the file is unzipped first, the
 result takes up 5.4 GB of memory, and up to about 1.5 times that is needed while it
 is read.

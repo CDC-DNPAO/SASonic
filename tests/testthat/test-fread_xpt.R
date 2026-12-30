@@ -468,23 +468,33 @@ test_that("C_xpt_member finds a header only where a record can start", {
 
 # ---- 6. zip files -------------------------------------------------------------
 
-# A zip file, without compression. `files`: named list of raw vectors
+# A zip file. `files`: named list of raw vectors. deflate = TRUE compresses them.
+# `flags`, `extra`: general purpose flags and extra text (raw) of each file;
+# `sizes`: the unzipped sizes to state; `front`: bytes to put before it all
 crc32 <- function(b, crc = 0) .Call(SASonic:::C_xpt_crc32, b, crc)
-make_zip <- function(files, sums = vapply(files, crc32, 0), comment = "") {
+deflate <- function(b) {                       # memCompress() adds 2 and 4 bytes
+  z <- memCompress(b, "gzip")
+  z[3:(length(z) - 4)]
+}
+make_zip <- function(files, sums = vapply(files, crc32, 0), comment = "",
+                     deflate = FALSE, flags = 0, extra = raw(0),
+                     sizes = lengths(files), front = raw(0)) {
   le <- function(x, size) rev(be(x, size))
   body <- dir <- raw(0)
   for (k in seq_along(files)) {
     nm <- charToRaw(names(files)[k])
-    n <- length(files[[k]])
-    info <- c(le(20, 2), raw(2 + 2 + 2), le(0x21, 2), le(sums[k], 4), le(n, 4),
-              le(n, 4), le(length(nm), 2), raw(2))
-    dir <- c(dir, charToRaw("PK"), as.raw(1:2), le(20, 2), info, raw(2 + 2 + 2 + 4),
+    b <- if (deflate) deflate(files[[k]]) else files[[k]]
+    info <- c(le(20, 2), le(flags, 2), le(if (deflate) 8 else 0, 2), raw(2),
+              le(0x21, 2), le(sums[k], 4), le(length(b), 4), le(sizes[k], 4),
+              le(length(nm), 2))
+    dir <- c(dir, charToRaw("PK"), as.raw(1:2), le(20, 2), info, raw(2 + 2 + 2 + 2 + 4),
              le(length(body), 4), nm)
-    body <- c(body, charToRaw("PK"), as.raw(3:4), info, nm, files[[k]])
+    body <- c(body, charToRaw("PK"), as.raw(3:4), info, le(length(extra), 2), nm,
+              extra, b)
   }
   k <- length(files)
   f <- tempfile(fileext = ".zip")
-  writeBin(c(body, dir, charToRaw("PK"), as.raw(5:6), raw(4), le(k, 2), le(k, 2),
+  writeBin(c(front, body, dir, charToRaw("PK"), as.raw(5:6), raw(4), le(k, 2), le(k, 2),
              le(length(dir), 4), le(length(body), 4), le(nchar(comment), 2),
              charToRaw(comment)), f)
   f
@@ -497,8 +507,7 @@ test_that("C_xpt_crc32 gives the standard checksum", {
   expect_identical(crc32(x[5:9], crc32(x[1:4])), 3421780262)
   expect_identical(crc32(raw(0)), 0)
   expect_identical(crc32(as.raw(0:255)), 688229491)       # from zlib
-  # 8 bytes are handled at once, and the last few singly: every length, and
-  # every way to split it, must give the same as one byte at a time
+  # Every length, and every way to split it, gives the same as one byte at a time
   set.seed(1)
   x <- as.raw(sample(0:255, 41, TRUE))
   one <- Reduce(function(crc, b) crc32(b, crc), as.list(x), 0, accumulate = TRUE)
@@ -539,6 +548,164 @@ test_that("a zipped transport file is read like the file itself", {
   expect_identical(fread_xpt(make_zip(list("a.xpt" = b), comment = "PK and more")), d)
   expect_identical(fread_xpt(make_zip(list("readme.txt" = b[1:9], "a folder/A.XPT" = b,
                                            "__MACOSX/a folder/._A.XPT" = b[1:50]))), d)
+})
+
+has_zlib <- .Call(SASonic:::C_xpt_has_zlib)      # was SASonic built with zlib?
+
+test_that("compressed zip files are unzipped correctly, in pieces of any size", {
+  skip_if_not(has_zlib, "SASonic was built without zlib")
+  unzip_raw <- function(b, n_in, n_out, start = 0, packed = length(b)) {
+    f <- tempfile()
+    on.exit(unlink(f))
+    writeBin(b, f)
+    got <- list()
+    done <- SASonic:::xpt_inflate(f, start, packed, function(x) {
+      got[[length(got) + 1L]] <<- x
+      TRUE
+    }, n_in, n_out)
+    list(done, as.raw(unlist(got)))
+  }
+  set.seed(8)
+  data <- list(raw(0), as.raw(7), raw(60000), as.raw(sample(0:255, 20000, TRUE)),
+               as.raw(sample(c(65:70, 32), 30000, TRUE)), raw_file(xpt_example())[1:30000])
+  for (x in data) {
+    b <- deflate(x)
+    for (n_in in c(100, 4096, 2^18)) for (n_out in c(97, 5000, 2^20))
+      expect_identical(unzip_raw(b, n_in, n_out), list(TRUE, x))
+    # Not from the start of the file, and with other bytes after it
+    expect_identical(unzip_raw(c(as.raw(1:9), b, as.raw(9:1)), 1000, 1000, 9, length(b)),
+                     list(TRUE, x))
+    # Cut short anywhere: not done
+    for (n in unique(c(0, 1, length(b) %/% 2, length(b) - 1)))
+      if (n < length(b)) expect_false(unzip_raw(b, 1000, 1000, packed = n)[[1]])
+  }
+  b <- deflate(as.raw(1:9))
+  expect_identical(unzip_raw(b, 1, 1), list(TRUE, as.raw(1:9)))
+  expect_false(unzip_raw(as.raw(rep(255, 50)), 1000, 1000)[[1]])     # not valid data
+  # More bytes stated than the file has
+  expect_false(unzip_raw(b[-length(b)], 1000, 1000, packed = 500)[[1]])
+})
+
+test_that("C_xpt_inflate checks its arguments and cannot be used wrongly", {
+  if (!has_zlib) {
+    expect_error(.Call(SASonic:::C_xpt_inflate_new), "without zlib")
+    expect_error(.Call(SASonic:::C_xpt_inflate, NULL, raw(1), 0, 1), "without zlib")
+  }
+  skip_if_not(has_zlib, "SASonic was built without zlib")
+  new <- function() .Call(SASonic:::C_xpt_inflate_new)
+  go <- function(z, b, from = 0, n = 100) .Call(SASonic:::C_xpt_inflate, z, b, from, n)
+  b <- deflate(as.raw(rep(1:9, 9)))
+  z <- new()
+  expect_identical(go(z, b), list(as.raw(rep(1:9, 9)), length(b) + 0, TRUE))
+  expect_error(go(z, b), "nothing left to unzip")            # after the end
+  z <- new()
+  expect_null(go(z, as.raw(rep(255, 50))))
+  expect_error(go(z, b), "nothing left to unzip")            # after an error
+  z <- new()
+  # No room left, or no data left: nothing happens, and it can go on
+  expect_identical(go(z, raw(0)), list(raw(0), 0, FALSE))
+  r <- go(z, b, 0, 80)
+  expect_identical(r[c(1, 3)], list(as.raw(rep(1:9, 9)[1:80]), FALSE))
+  expect_identical(go(z, b, r[[2]], 80), list(as.raw(9), length(b) + 0, TRUE))
+  for (bad in list(NULL, 1, "a", raw(100), environment(), unserialize(serialize(new(), NULL))))
+    expect_error(go(bad, b), "internal error")
+  z <- new()
+  for (from in list(-1, length(b) + 1, NA_real_, NaN, Inf, 0L, c(0, 0), numeric(0)))
+    expect_error(go(z, b, from), "internal error")
+  for (n in list(0, -1, 2^31, NA_real_, NaN, Inf, 5L, c(1, 1), numeric(0)))
+    expect_error(go(z, b, 0, n), "internal error")
+  expect_error(go(z, 1:3), "internal error")
+  expect_error(go(z, "a"), "internal error")
+  expect_identical(go(z, b)[[1]], as.raw(rep(1:9, 9)))        # still usable
+  # Unfinished ones are freed
+  for (i in 1:50) go(new(), b, 0, 5)
+  rm(z)
+  expect_silent(gc())
+})
+
+test_that("a compressed zip file gives the same as an uncompressed one, or an error", {
+  # Compressed files are unzipped by C_xpt_inflate, others by R's unz()
+  b <- raw_file(xpt_example())
+  b2 <- raw_file(xpt_fixture("dates.xpt"))
+  d <- fread_xpt(xpt_example())
+  zip <- function(...) make_zip(list("a.xpt" = b), deflate = TRUE, ...)
+  how <- function(z) SASonic:::xpt_zip_dir(z, 1)$deflated
+  z <- zip()
+  expect_true(how(z))
+  expect_false(how(make_zip(list("a.xpt" = b))))
+  expect_lt(file.size(z), length(b))
+  expect_identical(fread_xpt(z), d)
+  expect_identical(sas_vars(z), sas_vars(xpt_example()))
+  expect_identical(fread_xpt(zip(comment = "PK and more")), d)
+  # Extra text before the data, as many programs write; a file with bytes before
+  # the zip file, as in one that unzips itself; sizes stated after the data (flag 8)
+  expect_identical(fread_xpt(zip(extra = as.raw(1:30))), d)
+  expect_identical(fread_xpt(zip(front = charToRaw("PK\003\004 something else"))), d)
+  expect_identical(fread_xpt(zip(flags = 8)), d)
+  z <- make_zip(list("readme.txt" = b[1:9], "a/x.xpt" = b, "dates.xpt" = b2), deflate = TRUE)
+  expect_identical(fread_xpt(z, member = "all"),
+                   list(x = d, dates = fread_xpt(xpt_fixture("dates.xpt"))))
+
+  # Wrong checksum, or wrong size either way. No more than stated is written
+  before <- list.files(tempdir(), "^xpt_")
+  expect_error(fread_xpt(zip(sums = 5)), "wrong size or checksum")
+  for (n in c(0, 1, length(b) - 1, length(b) + 1, 2^31))
+    expect_error(fread_xpt(zip(sizes = n)), "wrong size or checksum")
+  # With a password (flag 1): R's unz(), which cannot read it
+  z <- zip(flags = 1)
+  expect_false(how(z))
+  x <- raw_file(z)
+  k <- 35 + seq_len(length(x) - 300)                 # scramble most of the data
+  x[k] <- xor(x[k], as.raw(sample(0:255, length(k), TRUE)))
+  writeBin(x, z)
+  expect_error(fread_xpt(z), "protected by a password")
+  # The file's own header is damaged
+  x <- raw_file(zip())
+  x[3] <- as.raw(9)
+  writeBin(x, z)
+  expect_error(fread_xpt(z), "cannot unzip|not a SAS transport file")
+  # The data start past the end
+  x <- raw_file(zip())
+  x[29:30] <- as.raw(255)
+  writeBin(x, z)
+  expect_error(fread_xpt(z), "cannot unzip")
+  # Any byte changed
+  good <- raw_file(zip())
+  set.seed(6)
+  ok <- vapply(seq_len(300), function(i) {
+    x <- good
+    k <- if (i %% 2) sample(length(x), 1) else sample(c(1:60, length(x) - 0:80), 1)
+    x[k] <- as.raw(sample(0:255, 1))
+    writeBin(x, z)
+    tryCatch(identical(fread_xpt(z), d), error = function(e)
+      grepl("cannot unzip|not a SAS transport file", conditionMessage(e)))
+  }, NA)
+  expect_true(all(ok))
+  expect_identical(list.files(tempdir(), "^xpt_"), before)
+})
+
+test_that("R's unz(), used without zlib, gives the same", {
+  b <- raw_file(xpt_example())
+  z <- make_zip(list("a.xpt" = b), deflate = TRUE)
+  get <- function(z, zlib) {
+    x <- cbind(utils::unzip(z, list = TRUE), SASonic:::xpt_zip_dir(z, 1))
+    p <- SASonic:::xpt_unzip(z, x, z, zlib)
+    on.exit(unlink(p))
+    raw_file(p)
+  }
+  for (zlib in unique(c(FALSE, has_zlib))) {
+    expect_identical(get(z, zlib), b)
+    expect_error(get(make_zip(list("a.xpt" = b), sums = 5, deflate = TRUE), zlib),
+                 "wrong size or checksum")
+    for (n in c(1, length(b) + 1))
+      expect_error(get(make_zip(list("a.xpt" = b), sizes = n, deflate = TRUE), zlib),
+                   "wrong size or checksum")
+    x <- raw_file(z)
+    x[1000:1100] <- as.raw(255)
+    f <- tempfile(fileext = ".zip")
+    writeBin(x, f)
+    expect_error(get(f, zlib), "it is damaged|wrong size or checksum")
+  }
 })
 
 test_that("member chooses one of several files in a zip file, or all of them", {

@@ -154,7 +154,7 @@ xpt_check_member <- function(file, member) {
 xpt_zip <- function(file, member, trailing, read) {
   l <- tryCatch(suppressWarnings(utils::unzip(file, list = TRUE)),
                 error = function(e) xpt_zip_bad(file, "it is damaged or incomplete"))
-  l$crc <- xpt_zip_crc(file, nrow(l))
+  l <- cbind(l, xpt_zip_dir(file, nrow(l)))
   blank <- grepl("[.]xpt +$", l$Name, ignore.case = TRUE, useBytes = TRUE)
   x <- l[grepl(if (trailing) "[.]xpt *$" else "[.]xpt$", l$Name, ignore.case = TRUE, useBytes = TRUE) &
            !grepl("(^|[/\\])[.]_[^/\\]*$", l$Name, useBytes = TRUE), ]
@@ -168,7 +168,7 @@ xpt_zip <- function(file, member, trailing, read) {
 
   one <- function(k) {
     label <- if (nrow(x) == 1L) file else file.path(file, show[k])
-    path <- xpt_unzip(file, x$Name[k], x$Length[k], x$crc[k], label)
+    path <- xpt_unzip(file, x[k, ], label)
     on.exit(unlink(path))
     read(path, label)
   }
@@ -228,51 +228,99 @@ xpt_zip_show <- function(x) {
   sub(" +$", "", x)
 }
 
-# Unzip the file `name` in a zip file to a temporary file, and return the path
-# of that. The caller deletes it.
+# Unzip one file in a zip file to a temporary file, and return the path of that.
+# The caller deletes it. `x` is the file's row in the list made by xpt_zip().
+#
+# Nearly all files are compressed with the "deflate" method. The zlib library
+# unzips these in C++ (C_xpt_inflate), which is faster than R's unz() although
+# that also uses zlib. R's unz() reads all others: files that are not
+# compressed or use another method, and zip files over 4 GB; and every file if
+# SASonic was built without zlib (see the configure script).
 #
 # R's unzip() and unz() do not report a wrong checksum (CRC-32): damaged data
-# can be unzipped without an error or warning, but with wrong values. So the
-# size and checksum are compared here with those stated in the zip file. This
-# also catches zip files over 4 GB that some programs write incorrectly.
-xpt_unzip <- function(file, name, length, crc, label) {
+# can be unzipped without an error or warning, but with wrong values. So with
+# either method the size and checksum are compared here with those stated in the
+# zip file. This also catches zip files over 4 GB that some programs write
+# incorrectly. No more than the stated size is written, so that a damaged file
+# cannot fill the disk.
+xpt_unzip <- function(file, x, label, zlib = .Call(C_xpt_has_zlib)) {
+  zlib <- zlib && x$deflated
   out <- tempfile("xpt_", fileext = ".xpt")
   ok <- FALSE
   on.exit(if (!ok) unlink(out))
-  copy <- function() {                       # returns the size and checksum
-    from <- unz(file, name, "rb")
-    on.exit(close(from))
+  size <- sum <- 0
+  copy <- function() {                       # write it to `out`
     to <- file(out, "wb")
-    on.exit(close(to), add = TRUE)
-    size <- 0
-    sum <- 0
-    while (length(b <- readBin(from, "raw", 2^23))) {
+    on.exit(close(to))
+    save <- function(b) {                    # FALSE if there is too much
+      size <<- size + length(b)
+      if (size > x$Length) return(FALSE)
+      sum <<- .Call(C_xpt_crc32, b, sum)
       writeBin(b, to)
-      size <- size + length(b)
-      sum <- .Call(C_xpt_crc32, b, sum)
+      TRUE
     }
-    c(size, sum)
+    if (zlib) return(xpt_inflate(file, x$start, x$packed, save))
+    from <- unz(file, x$Name, "rb")
+    on.exit(close(from), add = TRUE)
+    while (length(b <- readBin(from, "raw", 2^23))) if (!save(b)) break
+    TRUE
   }
-  x <- tryCatch(suppressWarnings(copy()), error = function(e) xpt_zip_bad(label,
-    "it is damaged, protected by a password, or compressed in a way that R ",
-    "cannot read"))
-  if (x[1] != length || x[2] != crc)
+  done <- tryCatch(suppressWarnings(copy()), error = function(e) {
+    if (grepl("not enough memory|cannot allocate", conditionMessage(e))) stop(e)
+    FALSE
+  })
+  if (!done)
+    xpt_zip_bad(label, "it is damaged", if (!zlib) paste0(", protected by a ",
+      "password, or compressed in a way that R cannot read"))
+  if (size != x$Length || sum != x$crc)
     xpt_zip_bad(label, "the data in it are damaged (wrong size or checksum)")
-  if (file.size(out) != x[1])
+  if (file.size(out) != size)
     xpt_zip_bad(label, "there is not enough space for it in the temporary folder (",
                 tempdir(), ")")
   ok <- TRUE
   out
 }
 
-# The checksums stated in a zip file, in the order of unzip(list = TRUE). They
-# are in the directory at the end of the file: one entry of 46 bytes, plus the
-# name and two more texts, per file. An "end" record of 22 bytes, plus a
+# Unzip `packed` bytes of deflated data that start at byte `start` (0-based) of
+# `file`. save(b) is called for each piece, and returns FALSE to stop. Returns
+# FALSE if the data are not valid or end too early. The sizes of the pieces, read
+# and unzipped, were the fastest of those tried.
+xpt_inflate <- function(file, start, packed, save, n_in = 2^18, n_out = 2^20) {
+  con <- file(file, "rb")
+  on.exit(close(con))
+  seek(con, start)
+  z <- .Call(C_xpt_inflate_new)
+  while (packed > 0) {
+    b <- readBin(con, "raw", min(n_in, packed))
+    if (!length(b)) return(FALSE)
+    packed <- packed - length(b)
+    used <- 0
+    repeat {
+      r <- .Call(C_xpt_inflate, z, b, used, n_out)
+      if (is.null(r)) return(FALSE)
+      used <- r[[2L]]
+      if (!save(r[[1L]]) || r[[3L]]) return(TRUE)
+      if (length(r[[1L]]) < n_out) break               # all of b was used
+    }
+  }
+  FALSE
+}
+
+# What a zip file states about the files in it, in the order of
+# unzip(list = TRUE), as a data.frame:
+#   crc       checksum of the unzipped data
+#   deflated  TRUE if C_xpt_inflate can read it: compressed with the "deflate"
+#             method (8), without a password, and with sizes that are stated in
+#             the usual place (zip files over 4 GB can have them elsewhere)
+#   start     0-based position in the zip file of its data (NA if not deflated)
+#   packed    size of its compressed data
+# This is in the directory at the end of the file: one entry of 46 bytes, plus
+# the name and two more texts, per file. An "end" record of 22 bytes, plus a
 # comment, follows, and says how long the directory is. It is an error if the
 # directory is not valid, or does not have n files. No checksum covers the file
 # names, but each is stated twice, in the directory and before the file's data;
 # it is also an error if these differ, as a file could then be missed.
-xpt_zip_crc <- function(file, n) {
+xpt_zip_dir <- function(file, n) {
   invalid <- function() xpt_zip_bad(file, "its list of files is damaged")
   size <- file.size(file)
   con <- file(file, "rb")
@@ -299,22 +347,37 @@ xpt_zip_crc <- function(file, n) {
   stated <- num(b, end + 16, 4)
   shift <- if (stated == 2^32 - 1) 0 else at - stated
   d <- get(at, len)
-  crc <- numeric(0)
+  crc <- start <- packed <- numeric(0)
+  deflated <- logical(0)
   p <- 0
   while (p + 46 <= length(d)) {
     if (!identical(d[p + 1:4], as.raw(c(0x50, 0x4b, 0x01, 0x02)))) invalid()
-    crc <- c(crc, num(d, p + 16, 4))
+    k <- length(crc) + 1
+    crc[k] <- num(d, p + 16, 4)
+    packed[k] <- num(d, p + 20, 4)
+    start[k] <- NA
+    deflated[k] <- FALSE
     len <- num(d, p + 28, 2)
-    start <- num(d, p + 42, 4)
-    if (start < 2^32 - 1) {                            # not over 4 GB
-      start <- start + shift
-      if (start < 0 || start > size || p + 46 + len > length(d) ||
-          !identical(get(start + 30, len), d[p + 46 + seq_len(len)])) invalid()
+    s <- num(d, p + 42, 4)
+    if (s < 2^32 - 1) {                                # not over 4 GB
+      s <- s + shift
+      if (s < 0 || s > size || p + 46 + len > length(d) ||
+          !identical(get(s + 30, len), d[p + 46 + seq_len(len)])) invalid()
+      password <- as.integer(d[p + 9]) %% 2 == 1
+      if (num(d, p + 10, 2) == 8 && !password && packed[k] < 2^32 - 1 &&
+          num(d, p + 24, 4) < 2^32 - 1) {
+        # The data follow the file's own 30-byte header, name and extra text
+        h <- get(s, 30)
+        if (!identical(h[1:4], as.raw(c(0x50, 0x4b, 0x03, 0x04)))) invalid()
+        start[k] <- s + 30 + num(h, 26, 2) + num(h, 28, 2)
+        if (start[k] + packed[k] > size) invalid()
+        deflated[k] <- TRUE
+      }
     }
     p <- p + 46 + len + num(d, p + 30, 2) + num(d, p + 32, 2)
   }
   if (length(crc) != n) invalid()
-  crc
+  data.frame(crc, deflated, start, packed)
 }
 
 # ---- rows ---------------------------------------------------------------

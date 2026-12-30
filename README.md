@@ -39,7 +39,7 @@ Transport files are also read quickly: the NHANES physical activity monitor file
 for 2005-2006 has 75 million rows and 9 numeric columns. On the same Mac,
 `fread_xpt()` read the unzipped `.xpt` file in 0.6 seconds with 8 threads, 45 times
 faster than `haven::read_xpt()` (28 seconds). Reading it straight from the `.zip`
-file, which haven cannot do, took 7.3 seconds, most of it for unzipping.
+file, which haven cannot do, took 2.3 seconds, most of it for unzipping.
 
 ## Installation
 
@@ -55,7 +55,8 @@ remotes::install_github("CDC-DNPAO/SASonic")
 ```
 
 The GitHub version needs a C++ compiler: Rtools on Windows, or Apple's command-line tools
-(`xcode-select --install`) on macOS.
+(`xcode-select --install`) on macOS. On Linux, also install zlib's development
+files (`zlib1g-dev` on Ubuntu, `zlib-devel` on Fedora) to read zipped files faster.
 
 ## Usage
 

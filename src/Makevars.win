@@ -1,5 +1,7 @@
 # Windows does not run configure, so it reads this file instead of
 # src/Makevars. Rtools' compiler supports OpenMP, and R fills in
 # SHLIB_OPENMP_CXXFLAGS with the right flag (-fopenmp).
+# Rtools also has the zlib library (-lz).
+PKG_CPPFLAGS = -DSASONIC_ZLIB
 PKG_CXXFLAGS = $(SHLIB_OPENMP_CXXFLAGS)
-PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS)
+PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS) -lz

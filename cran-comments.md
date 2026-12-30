@@ -6,6 +6,8 @@ This is the first submission of SASonic.
   reads SAS transport files (.xpt). The decoding is in C++, using the R C API
   (no Rcpp), with optional OpenMP multithreading. The configure script tests
   whether OpenMP works; without it the package is built single-threaded.
+* fread_sas() and fread_xpt() are many times faster than the corresponding functions
+  in the haven package.
 * The layout of .sas7bdat files follows the open-source readers ReadStat, pandas
   and Parso, and the lists of SAS date formats come from haven. The authors of
   ReadStat, haven and pandas are in Authors@R; Parso was only consulted. All four

@@ -1,7 +1,7 @@
 Package: SASonic
 Title: Fast Readers for 'SAS' Data Files and Transport Files
 Version: 0.1.0
-Date: 2026-12-28
+Date: 2026-12-29
 Authors@R: c(
     person("David", "Freedman",
            role = c("aut", "cre"),
@@ -34,6 +34,7 @@ Language: en-US
 Encoding: UTF-8
 ByteCompile: true
 Depends: R (>= 3.5.0)
+SystemRequirements: zlib (optional, reads zipped files faster)
 Imports: data.table (>= 1.15.0), utils
 Suggests: callr, haven, testthat (>= 3.1.5)
 Config/testthat/edition: 3
