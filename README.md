@@ -1,4 +1,4 @@
-# SASonic: fast readers for SAS files <img src="man/figures/logo.png" align="right" height="138" alt="SASonic logo: a speedometer made of histogram bars, with the needle past the last bar" />
+# SASonic: fast readers for SAS files in R <img src="man/figures/logo.png" align="right" height="138" alt="SASonic logo: a speedometer made of histogram bars, with the needle past the last bar" />
 
 <!-- badges: start -->
 [![License: GPL-3](https://img.shields.io/badge/license-GPL--3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
@@ -40,6 +40,10 @@ for 2005-2006 has 75 million rows and 9 numeric columns. On the same Mac,
 `fread_xpt()` read the unzipped `.xpt` file in 0.6 seconds with 8 threads, 45 times
 faster than `haven::read_xpt()` (28 seconds). Reading it straight from the `.zip`
 file, which haven cannot do, took 2.4 seconds, most of it for unzipping.
+
+
+To convert a folder of SAS files to Parquet, several files at once, see
+`vignette("convert-to-parquet", package = "SASonic")`.
 
 ## Installation
 
@@ -96,8 +100,6 @@ If a large file needs more memory than your computer has, read only the
 variables you need (`cols`), and raise `factor_levels` to, for example, 100. See
 `?fread_sas` and `?fread_xpt` for details.
 
-To convert a folder of SAS files to Parquet, several files at once, see
-`vignette("convert-to-parquet", package = "SASonic")`.
 
 ## Accuracy
 
